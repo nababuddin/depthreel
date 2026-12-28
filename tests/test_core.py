@@ -3,16 +3,25 @@
 These run without a model, without ffmpeg, and without any video files.
 """
 
+import json
+import subprocess
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from depthreel.core import (
+    DepthReelError,
+    check_model,
     default_output_path,
     even_size,
+    main_guard,
     median_filter_1d,
     model_input_size,
     normalize_depth,
     percentile_range,
+    probe_video,
+    require_tools,
     smooth_ranges,
 )
 
@@ -159,3 +168,92 @@ def test_normalize_depth_flat_frame_no_crash():
 def test_default_output_path():
     assert str(default_output_path("clip.mp4")) == "clip-depth.mp4"
     assert str(default_output_path("/a/b/my.reel.mov")) == "/a/b/my.reel-depth.mp4"
+
+
+# --- probe_video / error paths ----------------------------------------------
+
+def _mock_ffprobe(monkeypatch, payload: dict):
+    def fake_run(cmd, capture_output, text, check):
+        return SimpleNamespace(stdout=json.dumps(payload), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_probe_video_parses_video_audio_and_fraction_fps(monkeypatch):
+    _mock_ffprobe(
+        monkeypatch,
+        {
+            "streams": [
+                {"codec_type": "video", "width": 1920, "height": 1080, "avg_frame_rate": "24000/1001"},
+                {"codec_type": "audio"},
+            ],
+            "format": {"duration": "12.5"},
+        },
+    )
+    info = probe_video("clip.mp4")
+    assert info.width == 1920
+    assert info.height == 1080
+    assert abs(info.fps - 24000 / 1001) < 1e-6
+    assert info.duration == 12.5
+    assert info.has_audio is True
+
+
+def test_probe_video_zero_denominator_fps_and_missing_duration(monkeypatch):
+    _mock_ffprobe(
+        monkeypatch,
+        {
+            "streams": [
+                {"codec_type": "video", "width": 1081, "height": 1919, "avg_frame_rate": "0/0"},
+            ],
+            "format": {},
+        },
+    )
+    info = probe_video("odd.mp4")
+    assert info.fps == 30.0
+    assert info.duration is None
+    assert info.has_audio is False
+    assert even_size(info.width, info.height) == (1080, 1918)
+
+
+def test_probe_video_no_video_stream_raises(monkeypatch):
+    _mock_ffprobe(monkeypatch, {"streams": [{"codec_type": "audio"}], "format": {}})
+    with pytest.raises(DepthReelError, match="No video stream found"):
+        probe_video("audio_only.mp3")
+
+
+def test_probe_video_ffprobe_failure_includes_stderr(monkeypatch):
+    def fake_run(cmd, capture_output, text, check):
+        raise subprocess.CalledProcessError(1, cmd, stderr="Invalid data found")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(DepthReelError, match="Invalid data found"):
+        probe_video("corrupt.mp4")
+
+
+def test_require_tools_reports_missing_ffmpeg(monkeypatch):
+    monkeypatch.setattr("depthreel.core.shutil.which", lambda name: None)
+    with pytest.raises(DepthReelError, match="ffmpeg and ffprobe not found"):
+        require_tools()
+
+
+def test_check_model_missing_and_present(tmp_path):
+    missing = tmp_path / "missing.onnx"
+    with pytest.raises(DepthReelError, match="Model file not found"):
+        check_model(missing)
+
+    present = tmp_path / "model.onnx"
+    present.write_bytes(b"onnx")
+    assert check_model(present) == present
+
+
+def test_main_guard_handles_errors_and_interrupt(capsys):
+    def fail():
+        raise DepthReelError("boom")
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    assert main_guard(fail) == 1
+    assert "error: boom" in capsys.readouterr().err
+    assert main_guard(interrupt) == 130
+    assert "interrupted" in capsys.readouterr().err
