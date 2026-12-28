@@ -376,3 +376,62 @@ def test_convert_side_by_side_geometry_with_real_ffmpeg(
 
     info = probe_video(out)
     assert (info.width, info.height) == expected_size
+
+
+def test_resolve_output_format_and_vp9_crf():
+    from depthreel.core import map_crf_for_vp9, resolve_output_format
+
+    assert resolve_output_format("out.webm") == "webm"
+    assert resolve_output_format("out.WEBM") == "webm"
+    assert resolve_output_format("out.mp4") == "mp4"
+    assert resolve_output_format("out.mp4", "webm") == "webm"
+    assert map_crf_for_vp9(0) == 0
+    assert map_crf_for_vp9(16) == 20
+    assert map_crf_for_vp9(51) == 63
+
+
+def test_convert_webm_vp9_with_real_ffmpeg(monkeypatch, tmp_path):
+    import shutil
+    from depthreel.core import ConvertOptions, convert
+
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not installed")
+
+    src = tmp_path / "clip.mp4"
+    out = tmp_path / "clip-depth.webm"
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"stub")
+
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=duration=0.5:size=64x48:rate=10",
+            "-pix_fmt", "yuv420p", str(src),
+        ],
+        check=True,
+    )
+
+    class FakeSession:
+        def get_inputs(self):
+            return [SimpleNamespace(name="pixel_values")]
+
+        def run(self, _outputs, feed):
+            b, _, h, w = feed["pixel_values"].shape
+            ramp = np.linspace(0.0, 1.0, w, dtype=np.float32)
+            plane = np.broadcast_to(ramp, (h, w))
+            return [np.broadcast_to(plane, (b, 1, h, w)).copy()]
+
+    monkeypatch.setattr("depthreel.core._load_session", lambda _m, _t: FakeSession())
+
+    result = convert(ConvertOptions(input=src, output=out, model=model, batch_size=4), log=lambda _m: None)
+    assert result == out
+    assert out.is_file() and out.stat().st_size > 0
+
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=codec_name,width,height", "-of", "json", str(out)],
+        capture_output=True, text=True, check=True,
+    )
+    stream = json.loads(probe.stdout)["streams"][0]
+    assert stream["codec_name"] == "vp9"
+    assert (stream["width"], stream["height"]) == (64, 48)

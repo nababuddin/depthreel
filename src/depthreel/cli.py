@@ -123,6 +123,11 @@ def build_parser() -> argparse.ArgumentParser:
              "landscape/square, top/bottom for vertical)",
     )
     p.add_argument(
+        "--format", choices=["mp4", "webm"], default=None,
+        help="output container/codec (default: inferred from -o extension, "
+             "or mp4)",
+    )
+    p.add_argument(
         "--version", action="version", version=f"depthreel {__version__}"
     )
     return p
@@ -134,7 +139,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.start is not None and args.end is not None and args.end <= args.start:
         parser.error("--end must be greater than --start")
     if args.output is None:
-        args.output = default_output_path(args.input)
+        args.output = default_output_path(args.input, fmt=args.format or "mp4")
     return args
 
 
@@ -156,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             max_model_side=args.max_model_side,
             verbose=args.verbose,
             side_by_side=args.side_by_side,
+            output_format=args.format,
         )
         log = (lambda _msg: None) if args.quiet else (lambda msg: print(msg, flush=True))
         out = convert(opts, log=log)
