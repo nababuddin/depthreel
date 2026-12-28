@@ -150,6 +150,12 @@ def side_by_side_filter(width: int, height: int, fps: float) -> str:
     )
 
 
+def default_frames_dir(input_path: str | Path) -> Path:
+    """``clip.mp4`` -> ``clip-depth-frames`` folder next to the input."""
+    p = Path(input_path)
+    return p.with_name(f"{p.stem}-depth-frames")
+
+
 # ---------------------------------------------------------------------------
 # Probing / external tools
 # ---------------------------------------------------------------------------
@@ -247,6 +253,7 @@ class ConvertOptions:
     max_model_side: int = DEFAULT_MAX_MODEL_SIDE
     verbose: bool = False
     side_by_side: bool = False
+    frames: bool = False
 
 
 def _load_session(model: Path, threads: int):
@@ -288,8 +295,10 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     fps = opts.fps if opts.fps else info.fps
     iw, ih = model_input_size(info.width, info.height, opts.max_model_side)
     out_w, out_h = even_size(info.width, info.height)
-    keep_audio = opts.keep_audio and info.has_audio
-    if opts.keep_audio and not info.has_audio:
+    keep_audio = opts.keep_audio and info.has_audio and not opts.frames
+    if opts.keep_audio and opts.frames:
+        log("warning: --keep-audio is ignored when --frames is set.")
+    elif opts.keep_audio and not info.has_audio:
         log("warning: --keep-audio set but the input has no audio stream; "
             "continuing without audio.")
 
@@ -376,7 +385,17 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     if opts.verbose:
         log(f"smooth timing: {time.perf_counter() - t_stage:.2f}s (window={window})")
 
-    # ---- pass 2: normalize, upscale, encode ----
+    # ---- pass 2: normalize, upscale, write PNG sequence or encode ----
+    if opts.frames:
+        opts.output.mkdir(parents=True, exist_ok=True)
+        for i, d16 in enumerate(depths):
+            gray = normalize_depth(d16, lo_s[i], hi_s[i], invert=opts.invert)
+            img = Image.fromarray(gray).resize((out_w, out_h), Image.BICUBIC)
+            img.save(opts.output / f"frame_{i + 1:06d}.png")
+        log(f"done: {n} frames ({n / fps:.2f}s) in {time.time() - t0:.0f}s -> "
+            f"{opts.output}")
+        return opts.output
+
     opts.output.parent.mkdir(parents=True, exist_ok=True)
     enc_cmd = [
         "ffmpeg", "-v", "error", "-y",

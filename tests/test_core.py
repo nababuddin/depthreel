@@ -376,3 +376,61 @@ def test_convert_side_by_side_geometry_with_real_ffmpeg(
 
     info = probe_video(out)
     assert (info.width, info.height) == expected_size
+
+
+def test_default_frames_dir():
+    from depthreel.core import default_frames_dir
+
+    assert str(default_frames_dir("clip.mp4")) == "clip-depth-frames"
+    assert default_frames_dir("sub/clip.mov").name == "clip-depth-frames"
+
+
+def test_convert_frames_writes_numbered_pngs_with_real_ffmpeg(monkeypatch, tmp_path):
+    import shutil
+    from PIL import Image
+    from depthreel.core import ConvertOptions, convert
+
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not installed")
+
+    src = tmp_path / "clip.mp4"
+    out_dir = tmp_path / "frames"
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"stub")
+
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=10",
+            "-pix_fmt", "yuv420p", str(src),
+        ],
+        check=True,
+    )
+
+    class FakeSession:
+        def get_inputs(self):
+            return [SimpleNamespace(name="pixel_values")]
+
+        def run(self, _outputs, feed):
+            b, _, h, w = feed["pixel_values"].shape
+            ramp = np.linspace(0.0, 1.0, w, dtype=np.float32)
+            plane = np.broadcast_to(ramp, (h, w))
+            return [np.broadcast_to(plane, (b, 1, h, w)).copy()]
+
+    monkeypatch.setattr("depthreel.core._load_session", lambda _m, _t: FakeSession())
+
+    opts = ConvertOptions(
+        input=src, output=out_dir, model=model,
+        start=0.2, end=0.7, frames=True, batch_size=4,
+    )
+    result = convert(opts, log=lambda _msg: None)
+    assert result == out_dir
+
+    files = sorted(p.name for p in out_dir.glob("*.png"))
+    assert files[0] == "frame_000001.png"
+    assert len(files) == 5
+    assert files == [f"frame_{i:06d}.png" for i in range(1, 6)]
+
+    img = Image.open(out_dir / "frame_000001.png")
+    assert img.mode == "L"
+    assert img.size == (64, 48)
