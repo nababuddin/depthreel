@@ -257,3 +257,60 @@ def test_main_guard_handles_errors_and_interrupt(capsys):
     assert "error: boom" in capsys.readouterr().err
     assert main_guard(interrupt) == 130
     assert "interrupted" in capsys.readouterr().err
+
+
+def test_convert_verbose_logs_commands_and_timings(monkeypatch, tmp_path):
+    import io
+
+    from depthreel.core import ConvertOptions, VideoInfo, convert
+
+    video = tmp_path / "in.mp4"
+    video.write_bytes(b"fake")
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"onnx")
+    out = tmp_path / "out.mp4"
+
+    monkeypatch.setattr("depthreel.core.require_tools", lambda: None)
+    monkeypatch.setattr(
+        "depthreel.core.probe_video",
+        lambda _p: VideoInfo(width=28, height=28, fps=2.0, duration=0.5, has_audio=False),
+    )
+
+    class FakeSession:
+        def get_inputs(self):
+            return [SimpleNamespace(name="pixel_values")]
+
+        def run(self, _outputs, feed):
+            x = feed["pixel_values"]
+            b, _, h, w = x.shape
+            return [np.linspace(0.0, 1.0, b * h * w, dtype=np.float32).reshape(b, 1, h, w)]
+
+    monkeypatch.setattr("depthreel.core._load_session", lambda _m, _t: FakeSession())
+
+    frame_bytes = 28 * 28 * 3
+
+    class FakeProc:
+        def __init__(self, cmd, stdout=None, stdin=None):
+            self.cmd = cmd
+            self.stdout = io.BytesIO(b"\x80" * frame_bytes) if stdout is not None else None
+            self.stdin = io.BytesIO() if stdin is not None else None
+            self.returncode = 0
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", FakeProc)
+
+    messages: list[str] = []
+    opts = ConvertOptions(input=video, output=out, model=model, verbose=True)
+    result = convert(opts, log=messages.append)
+    assert result == out
+
+    joined = "\n".join(messages)
+    assert "probe:" in joined
+    assert "model load:" in joined
+    assert "decode cmd:" in joined
+    assert "pass 1 timing:" in joined
+    assert "smooth timing:" in joined
+    assert "encode cmd:" in joined
+    assert "pass 2 timing:" in joined

@@ -14,6 +14,8 @@ def test_minimal_args_default_output():
     assert args.keep_audio is False
     assert args.batch_size == 8
     assert args.crf == 16
+    assert args.quiet is False
+    assert args.verbose is False
 
 
 def test_all_flags():
@@ -56,3 +58,48 @@ def test_crf_out_of_range_rejected():
 def test_missing_input_rejected():
     with pytest.raises(SystemExit):
         parse_args([])
+
+
+def test_quiet_and_verbose_flags():
+    q = parse_args(["in.mp4", "--quiet"])
+    assert q.quiet is True and q.verbose is False
+
+    v = parse_args(["in.mp4", "--verbose"])
+    assert v.verbose is True and v.quiet is False
+
+
+def test_quiet_and_verbose_mutually_exclusive():
+    with pytest.raises(SystemExit):
+        parse_args(["in.mp4", "--quiet", "--verbose"])
+
+
+def test_main_quiet_prints_only_output_path(monkeypatch, capsys):
+    from pathlib import Path
+
+    from depthreel import cli
+
+    def fake_convert(opts, log=lambda msg: print(msg, flush=True)):
+        log("input 64x64 -> depth 64x64")
+        log("done: 1 frames")
+        return opts.output
+
+    monkeypatch.setattr(cli, "convert", fake_convert)
+    rc = cli.main(["clip.mp4", "--quiet"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out.strip() == str(Path("clip-depth.mp4"))
+    assert captured.err == ""
+
+
+def test_main_verbose_sets_option(monkeypatch):
+    from depthreel import cli
+
+    seen = {}
+
+    def fake_convert(opts, log=lambda msg: print(msg, flush=True)):
+        seen["verbose"] = opts.verbose
+        return opts.output
+
+    monkeypatch.setattr(cli, "convert", fake_convert)
+    assert cli.main(["clip.mp4", "--verbose"]) == 0
+    assert seen["verbose"] is True

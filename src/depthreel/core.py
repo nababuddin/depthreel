@@ -16,6 +16,7 @@ dependencies and are unit-tested without a model or ffmpeg.
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -229,6 +230,7 @@ class ConvertOptions:
     crf: int = 16
     keep_audio: bool = False
     max_model_side: int = DEFAULT_MAX_MODEL_SIDE
+    verbose: bool = False
 
 
 def _load_session(model: Path, threads: int):
@@ -262,7 +264,10 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         raise DepthReelError(f"Input video not found: {opts.input}")
     require_tools()
     model = check_model(opts.model)
+    t_stage = time.perf_counter()
     info = probe_video(opts.input)
+    if opts.verbose:
+        log(f"probe: {time.perf_counter() - t_stage:.2f}s")
 
     fps = opts.fps if opts.fps else info.fps
     iw, ih = model_input_size(info.width, info.height, opts.max_model_side)
@@ -275,7 +280,10 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     log(f"input {info.width}x{info.height} @ {info.fps:.3g}fps -> "
         f"depth {out_w}x{out_h} @ {fps:.3g}fps (model input {iw}x{ih})")
 
+    t_stage = time.perf_counter()
     sess = _load_session(model, opts.threads)
+    if opts.verbose:
+        log(f"model load: {time.perf_counter() - t_stage:.2f}s")
     input_name = sess.get_inputs()[0].name
 
     # ---- pass 1: decode + inference, store raw depth as float16 ----
@@ -289,6 +297,8 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         "-vf", f"fps={fps},scale={iw}:{ih}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ]
+    if opts.verbose:
+        log(f"decode cmd: {shlex.join(dec_cmd)}")
     dec = subprocess.Popen(dec_cmd, stdout=subprocess.PIPE)
 
     depths: list[np.ndarray] = []
@@ -297,6 +307,7 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     buf: list[np.ndarray] = []
     frame_bytes = iw * ih * 3
     t0 = time.time()
+    t_stage = time.perf_counter()
     last_log = t0
 
     def run_batch(frames: list[np.ndarray]) -> None:
@@ -339,10 +350,15 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         )
     n = len(depths)
     log(f"pass 1 done: {n} frames in {time.time() - t0:.0f}s")
+    if opts.verbose:
+        log(f"pass 1 timing: {time.perf_counter() - t_stage:.2f}s")
 
     # ---- temporal smoothing of the normalization range (~0.5s window) ----
+    t_stage = time.perf_counter()
     window = max(1, int(round(fps * 0.5)))
     lo_s, hi_s = smooth_ranges(np.array(los), np.array(his), window)
+    if opts.verbose:
+        log(f"smooth timing: {time.perf_counter() - t_stage:.2f}s (window={window})")
 
     # ---- pass 2: normalize, upscale, encode ----
     opts.output.parent.mkdir(parents=True, exist_ok=True)
@@ -367,6 +383,9 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         enc_cmd += ["-c:a", "aac", "-shortest"]
     enc_cmd += [str(opts.output)]
 
+    if opts.verbose:
+        log(f"encode cmd: {shlex.join(enc_cmd)}")
+    t_stage = time.perf_counter()
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE)
     assert enc.stdin is not None
     try:
@@ -382,6 +401,8 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     enc.wait()
     if enc.returncode != 0:
         raise DepthReelError("ffmpeg failed while encoding the output.")
+    if opts.verbose:
+        log(f"pass 2 timing: {time.perf_counter() - t_stage:.2f}s")
 
     log(f"done: {n} frames ({n / fps:.2f}s) in {time.time() - t0:.0f}s -> "
         f"{opts.output}")

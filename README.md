@@ -117,6 +117,8 @@ all fine. Run `depthreel --help` for every flag.
 | `--crf` | 16 | x264 quality (lower = better/bigger) |
 | `--keep-audio` | off | Copy source audio, trimmed to match |
 | `--max-model-side` | 518 | Cap model input long side (lower = faster, softer) |
+| `--quiet` | off | Print only errors and the final output path |
+| `--verbose` | off | Show ffmpeg commands and per-stage timings |
 
 ### How fast is it?
 

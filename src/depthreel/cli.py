@@ -108,6 +108,15 @@ def build_parser() -> argparse.ArgumentParser:
              f"(default: {DEFAULT_MAX_MODEL_SIDE}; lower = faster, "
              f"softer depth)",
     )
+    verbosity = p.add_mutually_exclusive_group()
+    verbosity.add_argument(
+        "--quiet", action="store_true",
+        help="print only errors and the final output path",
+    )
+    verbosity.add_argument(
+        "--verbose", action="store_true",
+        help="show ffmpeg commands and per-stage timings",
+    )
     p.add_argument(
         "--version", action="version", version=f"depthreel {__version__}"
     )
@@ -140,8 +149,12 @@ def main(argv: list[str] | None = None) -> int:
             crf=args.crf,
             keep_audio=args.keep_audio,
             max_model_side=args.max_model_side,
+            verbose=args.verbose,
         )
-        convert(opts)
+        log = (lambda _msg: None) if args.quiet else (lambda msg: print(msg, flush=True))
+        out = convert(opts, log=log)
+        if args.quiet:
+            print(out, flush=True)
         return 0
 
     return main_guard(run)
