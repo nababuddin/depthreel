@@ -137,6 +137,7 @@ real machines are very welcome as a contribution — see `ISSUES.md`.)
   Streaming support is on the roadmap.
 - **Missing ffmpeg/model errors** are explicit — DepthReel tells you
   exactly what to install or download.
+- More answers? See the [FAQ & troubleshooting guide](docs/faq.md).
 
 ## Roadmap
 
