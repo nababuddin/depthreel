@@ -4,6 +4,7 @@ These run without a model, without ffmpeg, and without any video files.
 """
 
 import json
+from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
@@ -166,8 +167,8 @@ def test_normalize_depth_flat_frame_no_crash():
 # --- default_output_path ----------------------------------------------------
 
 def test_default_output_path():
-    assert str(default_output_path("clip.mp4")) == "clip-depth.mp4"
-    assert str(default_output_path("/a/b/my.reel.mov")) == "/a/b/my.reel-depth.mp4"
+    assert default_output_path("clip.mp4") == Path("clip-depth.mp4")
+    assert default_output_path("/a/b/my.reel.mov") == Path("/a/b/my.reel-depth.mp4")
 
 
 # --- probe_video / error paths ----------------------------------------------
