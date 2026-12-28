@@ -103,3 +103,12 @@ def test_main_verbose_sets_option(monkeypatch):
     monkeypatch.setattr(cli, "convert", fake_convert)
     assert cli.main(["clip.mp4", "--verbose"]) == 0
     assert seen["verbose"] is True
+
+
+def test_side_by_side_flag():
+    default = parse_args(["clip.mp4"])
+    assert default.side_by_side is False
+
+    sbs = parse_args(["clip.mp4", "--side-by-side", "--keep-audio"])
+    assert sbs.side_by_side is True
+    assert sbs.keep_audio is True

@@ -135,6 +135,21 @@ def default_output_path(input_path: str | Path) -> Path:
     return p.with_name(f"{p.stem}-depth.mp4")
 
 
+def side_by_side_filter(width: int, height: int, fps: float) -> str:
+    """ffmpeg filtergraph pairing original video (input 1) with depth (input 0).
+
+    Landscape/square videos are placed side-by-side (original left, depth
+    right via ``hstack``); vertical videos (``height > width``) are stacked
+    (original top, depth bottom via ``vstack``).
+    """
+    stack = "vstack=inputs=2:shortest=1" if height > width else "hstack=inputs=2:shortest=1"
+    return (
+        f"[1:v]fps={fps},scale={width}:{height},format=yuv420p[orig];"
+        f"[0:v]format=yuv420p[depth];"
+        f"[orig][depth]{stack},format=yuv420p[out]"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Probing / external tools
 # ---------------------------------------------------------------------------
@@ -231,6 +246,7 @@ class ConvertOptions:
     keep_audio: bool = False
     max_model_side: int = DEFAULT_MAX_MODEL_SIDE
     verbose: bool = False
+    side_by_side: bool = False
 
 
 def _load_session(model: Path, threads: int):
@@ -367,15 +383,27 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         "-f", "rawvideo", "-pix_fmt", "gray",
         "-s", f"{out_w}x{out_h}", "-r", str(fps), "-i", "-",
     ]
-    if keep_audio:
+    need_source_input = keep_audio or opts.side_by_side
+    if need_source_input:
         if opts.start is not None:
             enc_cmd += ["-ss", str(opts.start)]
         if opts.end is not None:
             enc_cmd += ["-to", str(opts.end)]
         enc_cmd += ["-i", str(opts.input)]
-        enc_cmd += ["-map", "0:v", "-map", "1:a"]
+
+    if opts.side_by_side:
+        enc_cmd += [
+            "-filter_complex", side_by_side_filter(out_w, out_h, fps),
+            "-map", "[out]",
+        ]
+        if keep_audio:
+            enc_cmd += ["-map", "1:a"]
+    else:
+        if keep_audio:
+            enc_cmd += ["-map", "0:v", "-map", "1:a"]
+        enc_cmd += ["-vf", "format=yuv420p"]
+
     enc_cmd += [
-        "-vf", "format=yuv420p",
         "-c:v", "libx264", "-preset", "medium", "-crf", str(opts.crf),
         "-r", str(fps),
     ]

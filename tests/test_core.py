@@ -315,3 +315,64 @@ def test_convert_verbose_logs_commands_and_timings(monkeypatch, tmp_path):
     assert "smooth timing:" in joined
     assert "encode cmd:" in joined
     assert "pass 2 timing:" in joined
+
+
+def test_side_by_side_filter_orientation():
+    from depthreel.core import side_by_side_filter
+
+    landscape = side_by_side_filter(1920, 1080, 30.0)
+    assert "hstack=inputs=2:shortest=1" in landscape
+    assert "scale=1920:1080" in landscape
+
+    vertical = side_by_side_filter(1080, 1920, 30.0)
+    assert "vstack=inputs=2:shortest=1" in vertical
+    assert "scale=1080:1920" in vertical
+
+
+@pytest.mark.parametrize(
+    "width,height,expected_size",
+    [(64, 36, (128, 36)), (36, 64, (36, 128))],
+)
+def test_convert_side_by_side_geometry_with_real_ffmpeg(
+    monkeypatch, tmp_path, width, height, expected_size
+):
+    import shutil
+    from depthreel.core import ConvertOptions, convert
+
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not installed")
+
+    src = tmp_path / f"clip_{width}x{height}.mp4"
+    out = tmp_path / f"sbs_{width}x{height}.mp4"
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"stub")
+
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", f"testsrc=duration=0.5:size={width}x{height}:rate=10",
+            "-pix_fmt", "yuv420p", str(src),
+        ],
+        check=True,
+    )
+
+    class FakeSession:
+        def get_inputs(self):
+            return [SimpleNamespace(name="pixel_values")]
+
+        def run(self, _outputs, feed):
+            b, _, h, w = feed["pixel_values"].shape
+            ramp = np.linspace(0.0, 1.0, w, dtype=np.float32)
+            plane = np.broadcast_to(ramp, (h, w))
+            return [np.broadcast_to(plane, (b, 1, h, w)).copy()]
+
+    monkeypatch.setattr("depthreel.core._load_session", lambda _m, _t: FakeSession())
+
+    opts = ConvertOptions(
+        input=src, output=out, model=model, batch_size=4, side_by_side=True
+    )
+    result = convert(opts, log=lambda _m: None)
+    assert result == out
+
+    info = probe_video(out)
+    assert (info.width, info.height) == expected_size

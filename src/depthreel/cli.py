@@ -118,6 +118,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="show ffmpeg commands and per-stage timings",
     )
     p.add_argument(
+        "--side-by-side", action="store_true",
+        help="combine original and depth in one video (left/right for "
+             "landscape/square, top/bottom for vertical)",
+    )
+    p.add_argument(
         "--version", action="version", version=f"depthreel {__version__}"
     )
     return p
@@ -150,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             keep_audio=args.keep_audio,
             max_model_side=args.max_model_side,
             verbose=args.verbose,
+            side_by_side=args.side_by_side,
         )
         log = (lambda _msg: None) if args.quiet else (lambda msg: print(msg, flush=True))
         out = convert(opts, log=log)
