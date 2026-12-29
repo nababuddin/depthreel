@@ -431,6 +431,40 @@ def test_convert_frames_writes_numbered_pngs_with_real_ffmpeg(monkeypatch, tmp_p
     assert len(files) == 5
     assert files == [f"frame_{i:06d}.png" for i in range(1, 6)]
 
-    img = Image.open(out_dir / "frame_000001.png")
-    assert img.mode == "L"
-    assert img.size == (64, 48)
+    with Image.open(out_dir / "frame_000001.png") as img:
+        assert img.mode == "L"
+        assert img.size == (64, 48)
+
+    # Re-running a shorter clip into the same directory clears stale frame_*.png.
+    stale = out_dir / "frame_000099.png"
+    stale.write_bytes(b"stale")
+    shorter = ConvertOptions(
+        input=src, output=out_dir, model=model,
+        start=0.2, end=0.4, frames=True, batch_size=4,
+    )
+    convert(shorter, log=lambda _msg: None)
+    assert not stale.exists()
+    assert sorted(p.name for p in out_dir.glob("*.png")) == ["frame_000001.png", "frame_000002.png"]
+
+
+def test_convert_frames_rejects_existing_file_before_pass1(monkeypatch, tmp_path):
+    from depthreel.core import ConvertOptions, convert
+
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"video")
+    existing_file = tmp_path / "not_a_dir.png"
+    existing_file.write_bytes(b"file")
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"stub")
+
+    called = False
+
+    def fail_probe(_path):
+        nonlocal called
+        called = True
+        raise AssertionError("probe_video should not be called")
+
+    monkeypatch.setattr("depthreel.core.probe_video", fail_probe)
+    with pytest.raises(DepthReelError, match="not a directory"):
+        convert(ConvertOptions(input=src, output=existing_file, model=model, frames=True))
+    assert not called

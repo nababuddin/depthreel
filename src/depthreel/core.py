@@ -285,6 +285,10 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     """Convert ``opts.input`` to a grayscale depth-map video. Returns output."""
     if not opts.input.is_file():
         raise DepthReelError(f"Input video not found: {opts.input}")
+    if opts.frames and opts.output.exists() and not opts.output.is_dir():
+        raise DepthReelError(
+            f"Output path {opts.output} already exists and is not a directory."
+        )
     require_tools()
     model = check_model(opts.model)
     t_stage = time.perf_counter()
@@ -388,6 +392,9 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     # ---- pass 2: normalize, upscale, write PNG sequence or encode ----
     if opts.frames:
         opts.output.mkdir(parents=True, exist_ok=True)
+        for stale in opts.output.glob("frame_*.png"):
+            if stale.is_file():
+                stale.unlink()
         for i, d16 in enumerate(depths):
             gray = normalize_depth(d16, lo_s[i], hi_s[i], invert=opts.invert)
             img = Image.fromarray(gray).resize((out_w, out_h), Image.BICUBIC)
