@@ -80,6 +80,32 @@ path DepthReel looks for).
 > license"; the [ONNX export used here](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/main/onnx)
 > is tagged `license:apache-2.0`.
 
+## Run with Docker
+
+The image contains DepthReel and `ffmpeg`, but **not** the model weights:
+mount the model (downloaded as in "Get the model" above), your input, and an
+output directory as volumes.
+
+```bash
+docker build -t depthreel .
+
+mkdir -p input output
+# put clip.mp4 in input/, and the weights at models/onnx/model_quantized.onnx
+docker run --rm \
+  -v "$PWD/input:/input:ro" \
+  -v "$PWD/output:/output" \
+  -v "$PWD/models:/models:ro" \
+  depthreel /input/clip.mp4 \
+    -o /output/clip-depth.mp4 \
+    --model /models/onnx/model_quantized.onnx
+```
+
+The container runs as a non-root user (UID 10001). If `/output` is not
+writable by that user on your host, add `--user "$(id -u):$(id -g)"` to the
+`docker run` command so the output file is owned by you. Any `depthreel`
+flag from the Usage section can be appended the same way, and
+`docker run --rm depthreel --help` lists them all.
+
 ## Usage
 
 ```bash
@@ -153,7 +179,7 @@ real machines are very welcome as a contribution — see `ISSUES.md`.)
 - [ ] Auto letterbox (black-bar) detection & crop
 - [ ] Streaming pipeline for long videos (low memory)
 - [ ] Optional GPU execution providers (CUDA / CoreML / DirectML)
-- [ ] Docker image
+- [x] Docker image
 - [ ] `pip install depthreel` on PyPI
 
 ## Contributing

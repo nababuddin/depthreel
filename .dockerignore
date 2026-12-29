@@ -1,0 +1,19 @@
+.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+# Model weights and media must never be baked into the image.
+models/
+*.onnx
+*.onnx_data
+*.pth
+*.safetensors
+*.mp4
+*.mov
+*.mkv
+*.webm
+*-depth.mp4
+examples/output/
