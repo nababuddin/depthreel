@@ -140,6 +140,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--end must be greater than --start")
     if args.output is None:
         args.output = default_output_path(args.input, fmt=args.format or "mp4")
+    elif args.format is not None:
+        suffix = args.output.suffix.lower()
+        if suffix in (".mp4", ".webm") and suffix != f".{args.format}":
+            parser.error(f"--format {args.format} does not match output extension {suffix}")
     return args
 
 

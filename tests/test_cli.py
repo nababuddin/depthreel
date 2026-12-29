@@ -127,3 +127,10 @@ def test_format_flag_and_default_extension():
 def test_invalid_format_rejected():
     with pytest.raises(SystemExit):
         parse_args(["clip.mp4", "--format", "avi"])
+
+
+def test_format_extension_mismatch_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--format", "mp4", "-o", "out.webm"])
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--format", "webm", "-o", "out.mp4"])

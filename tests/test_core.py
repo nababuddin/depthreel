@@ -384,7 +384,10 @@ def test_resolve_output_format_and_vp9_crf():
     assert resolve_output_format("out.webm") == "webm"
     assert resolve_output_format("out.WEBM") == "webm"
     assert resolve_output_format("out.mp4") == "mp4"
-    assert resolve_output_format("out.mp4", "webm") == "webm"
+    with pytest.raises(DepthReelError, match="does not match output extension"):
+        resolve_output_format("out.mp4", "webm")
+    with pytest.raises(DepthReelError, match="does not match output extension"):
+        resolve_output_format("out.webm", "mp4")
     assert map_crf_for_vp9(0) == 0
     assert map_crf_for_vp9(16) == 20
     assert map_crf_for_vp9(51) == 63

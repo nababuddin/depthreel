@@ -137,9 +137,14 @@ def default_output_path(input_path: str | Path, fmt: str = "mp4") -> Path:
 
 def resolve_output_format(output_path: str | Path, fmt: str | None = None) -> str:
     """Return ``'mp4'`` or ``'webm'``, inferred from extension when ``fmt`` is None."""
+    suffix = Path(output_path).suffix.lower()
     if fmt is not None:
+        if suffix in (".mp4", ".webm") and suffix != f".{fmt}":
+            raise DepthReelError(
+                f"--format {fmt} does not match output extension {suffix} ({output_path})."
+            )
         return fmt
-    return "webm" if Path(output_path).suffix.lower() == ".webm" else "mp4"
+    return "webm" if suffix == ".webm" else "mp4"
 
 
 def map_crf_for_vp9(crf: int) -> int:
@@ -292,6 +297,7 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     """Convert ``opts.input`` to a grayscale depth-map video. Returns output."""
     if not opts.input.is_file():
         raise DepthReelError(f"Input video not found: {opts.input}")
+    resolve_output_format(opts.output, opts.output_format)
     require_tools()
     model = check_model(opts.model)
     t_stage = time.perf_counter()
@@ -420,7 +426,8 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     if out_fmt == "webm":
         vp9_crf = map_crf_for_vp9(opts.crf)
         enc_cmd += [
-            "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", str(vp9_crf),
+            "-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "2",
+            "-b:v", "0", "-crf", str(vp9_crf),
             "-row-mt", "1", "-r", str(fps),
         ]
         if keep_audio:
