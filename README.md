@@ -1,5 +1,7 @@
 # DepthReel 🎬
 
+English · [বাংলা](README.bn.md)
+
 **Turn any video into a grayscale depth-map video — white = near, black = far —
 locally on your CPU. No uploads, no API keys, no GPU required.**
 
