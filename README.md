@@ -128,6 +128,10 @@ depthreel clip.mp4 --max-model-side 392 --threads 8
 
 # Side-by-side demo video (original left / depth right; stacked for 9:16)
 depthreel clip.mp4 --side-by-side --keep-audio -o demo.mp4
+
+# WebM/VP9 output for web embedding (inferred from .webm or via --format)
+depthreel clip.mp4 --format webm
+depthreel clip.mp4 -o depth.webm
 ```
 
 Output resolution and aspect ratio match the source (odd dimensions are
@@ -151,6 +155,7 @@ all fine. Run `depthreel --help` for every flag.
 | `--quiet` | off | Print only errors and the final output path |
 | `--verbose` | off | Show ffmpeg commands and per-stage timings |
 | `--side-by-side` | off | Original + depth in one video (side-by-side, or stacked for vertical) |
+| `--format` | inferred / `mp4` | Output format: `mp4` (H.264) or `webm` (VP9, `--crf` scaled 0–63) |
 
 ### How fast is it?
 

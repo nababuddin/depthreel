@@ -112,3 +112,25 @@ def test_side_by_side_flag():
     sbs = parse_args(["clip.mp4", "--side-by-side", "--keep-audio"])
     assert sbs.side_by_side is True
     assert sbs.keep_audio is True
+
+
+def test_format_flag_and_default_extension():
+    args = parse_args(["clip.mp4", "--format", "webm"])
+    assert args.format == "webm"
+    assert str(args.output) == "clip-depth.webm"
+
+    inferred = parse_args(["clip.mp4", "-o", "out.webm"])
+    assert inferred.format is None
+    assert str(inferred.output) == "out.webm"
+
+
+def test_invalid_format_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--format", "avi"])
+
+
+def test_format_extension_mismatch_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--format", "mp4", "-o", "out.webm"])
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--format", "webm", "-o", "out.mp4"])

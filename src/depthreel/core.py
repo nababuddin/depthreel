@@ -129,10 +129,28 @@ def normalize_depth(
     return (norm * 255).astype(np.uint8)
 
 
-def default_output_path(input_path: str | Path) -> Path:
-    """``clip.mp4`` -> ``clip-depth.mp4`` next to the input."""
+def default_output_path(input_path: str | Path, fmt: str = "mp4") -> Path:
+    """``clip.mp4`` -> ``clip-depth.<fmt>`` next to the input."""
     p = Path(input_path)
-    return p.with_name(f"{p.stem}-depth.mp4")
+    return p.with_name(f"{p.stem}-depth.{fmt}")
+
+
+def resolve_output_format(output_path: str | Path, fmt: str | None = None) -> str:
+    """Return ``'mp4'`` or ``'webm'``, inferred from extension when ``fmt`` is None."""
+    suffix = Path(output_path).suffix.lower()
+    if fmt is not None:
+        if suffix in (".mp4", ".webm") and suffix != f".{fmt}":
+            raise DepthReelError(
+                f"--format {fmt} does not match output extension {suffix} ({output_path})."
+            )
+        return fmt
+    return "webm" if suffix == ".webm" else "mp4"
+
+
+def map_crf_for_vp9(crf: int) -> int:
+    """Scale an x264 CRF (0-51) into VP9's CRF range (0-63)."""
+    clamped = min(51, max(0, crf))
+    return min(63, max(0, round(clamped * 63 / 51)))
 
 
 def side_by_side_filter(width: int, height: int, fps: float) -> str:
@@ -247,6 +265,7 @@ class ConvertOptions:
     max_model_side: int = DEFAULT_MAX_MODEL_SIDE
     verbose: bool = False
     side_by_side: bool = False
+    output_format: str | None = None
 
 
 def _load_session(model: Path, threads: int):
@@ -278,6 +297,7 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
     """Convert ``opts.input`` to a grayscale depth-map video. Returns output."""
     if not opts.input.is_file():
         raise DepthReelError(f"Input video not found: {opts.input}")
+    resolve_output_format(opts.output, opts.output_format)
     require_tools()
     model = check_model(opts.model)
     t_stage = time.perf_counter()
@@ -390,7 +410,6 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
         if opts.end is not None:
             enc_cmd += ["-to", str(opts.end)]
         enc_cmd += ["-i", str(opts.input)]
-
     if opts.side_by_side:
         enc_cmd += [
             "-filter_complex", side_by_side_filter(out_w, out_h, fps),
@@ -403,12 +422,23 @@ def convert(opts: ConvertOptions, log=lambda msg: print(msg, flush=True)) -> Pat
             enc_cmd += ["-map", "0:v", "-map", "1:a"]
         enc_cmd += ["-vf", "format=yuv420p"]
 
-    enc_cmd += [
-        "-c:v", "libx264", "-preset", "medium", "-crf", str(opts.crf),
-        "-r", str(fps),
-    ]
-    if keep_audio:
-        enc_cmd += ["-c:a", "aac", "-shortest"]
+    out_fmt = resolve_output_format(opts.output, opts.output_format)
+    if out_fmt == "webm":
+        vp9_crf = map_crf_for_vp9(opts.crf)
+        enc_cmd += [
+            "-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", "2",
+            "-b:v", "0", "-crf", str(vp9_crf),
+            "-row-mt", "1", "-r", str(fps),
+        ]
+        if keep_audio:
+            enc_cmd += ["-c:a", "libopus", "-shortest"]
+    else:
+        enc_cmd += [
+            "-c:v", "libx264", "-preset", "medium", "-crf", str(opts.crf),
+            "-r", str(fps),
+        ]
+        if keep_audio:
+            enc_cmd += ["-c:a", "aac", "-shortest"]
     enc_cmd += [str(opts.output)]
 
     if opts.verbose:
