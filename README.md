@@ -128,6 +128,9 @@ depthreel clip.mp4 --max-model-side 392 --threads 8
 
 # Side-by-side demo video (original left / depth right; stacked for 9:16)
 depthreel clip.mp4 --side-by-side --keep-audio -o demo.mp4
+
+# Write numbered PNG frames (frame_000001.png, ...) for ComfyUI/ControlNet
+depthreel clip.mp4 --frames -o depth-frames --start 1.0 --end 3.0
 ```
 
 Output resolution and aspect ratio match the source (odd dimensions are
@@ -151,6 +154,7 @@ all fine. Run `depthreel --help` for every flag.
 | `--quiet` | off | Print only errors and the final output path |
 | `--verbose` | off | Show ffmpeg commands and per-stage timings |
 | `--side-by-side` | off | Original + depth in one video (side-by-side, or stacked for vertical) |
+| `--frames` | off | Write numbered PNGs (`frame_000001.png`, …) into `<input>-depth-frames` (or `-o`) |
 
 ### How fast is it?
 

@@ -11,6 +11,7 @@ from .core import (
     DEFAULT_MAX_MODEL_SIDE,
     ConvertOptions,
     convert,
+    default_frames_dir,
     default_output_path,
     main_guard,
 )
@@ -123,6 +124,11 @@ def build_parser() -> argparse.ArgumentParser:
              "landscape/square, top/bottom for vertical)",
     )
     p.add_argument(
+        "--frames", action="store_true",
+        help="write numbered PNG frames (frame_000001.png, ...) to a folder "
+             "instead of encoding a video",
+    )
+    p.add_argument(
         "--version", action="version", version=f"depthreel {__version__}"
     )
     return p
@@ -134,7 +140,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.start is not None and args.end is not None and args.end <= args.start:
         parser.error("--end must be greater than --start")
     if args.output is None:
-        args.output = default_output_path(args.input)
+        args.output = (
+            default_frames_dir(args.input)
+            if args.frames
+            else default_output_path(args.input)
+        )
     return args
 
 
@@ -156,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             max_model_side=args.max_model_side,
             verbose=args.verbose,
             side_by_side=args.side_by_side,
+            frames=args.frames,
         )
         log = (lambda _msg: None) if args.quiet else (lambda msg: print(msg, flush=True))
         out = convert(opts, log=log)

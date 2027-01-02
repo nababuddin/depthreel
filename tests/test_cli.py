@@ -112,3 +112,13 @@ def test_side_by_side_flag():
     sbs = parse_args(["clip.mp4", "--side-by-side", "--keep-audio"])
     assert sbs.side_by_side is True
     assert sbs.keep_audio is True
+
+
+def test_frames_flag_default_and_explicit_output():
+    args = parse_args(["clip.mp4", "--frames"])
+    assert args.frames is True
+    assert str(args.output) == "clip-depth-frames"
+
+    explicit = parse_args(["clip.mp4", "--frames", "-o", "seq_dir"])
+    assert explicit.frames is True
+    assert str(explicit.output) == "seq_dir"
